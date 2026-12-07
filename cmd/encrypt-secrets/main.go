@@ -48,7 +48,7 @@ func run() error {
 	if _, err = tx.Exec(ctx, `LOCK TABLE endpoints IN ACCESS EXCLUSIVE MODE`); err != nil {
 		return fmt.Errorf("lock endpoints: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT id,secret FROM endpoints`)
+	rows, err := tx.Query(ctx, `SELECT id,secret,previous_secret FROM endpoints`)
 	if err != nil {
 		return err
 	}
@@ -56,9 +56,16 @@ func run() error {
 	var changes []item
 	for rows.Next() {
 		var id, value string
-		if err = rows.Scan(&id, &value); err != nil {
+		var previous *string
+		if err = rows.Scan(&id, &value, &previous); err != nil {
 			rows.Close()
 			return err
+		}
+		if previous != nil {
+			if _, err = box.Decrypt(id, *previous); err != nil {
+				rows.Close()
+				return fmt.Errorf("previous secret cannot be verified with configured key")
+			}
 		}
 		if secret.IsEncrypted(value) {
 			if _, err = box.Decrypt(id, value); err != nil {
