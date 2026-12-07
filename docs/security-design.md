@@ -18,3 +18,9 @@ Knoxa is a single-tenant webhook delivery service. Authenticated API clients can
 3. Start API and worker with the same key. Both check existing secrets at startup and refuse to serve if they cannot decrypt them. Confirm readiness and a test delivery. The dry run and execution must be scheduled for a maintenance window: they lock the endpoints table.
 
 Webhook secret rotation is available at `POST /api/v1/endpoints/{id}/rotate-secret` with a 24-hour overlap; the master encryption key itself currently has no automated rotation mechanism. Never change it in place without re-encrypting all secrets and separately testing recovery. Compromise of the master key, application host or API credential requires incident response and key replacement.
+
+## Local verification and remaining limitations
+
+On 7 December 2026, `gosec` reported G703 and G304 for paths passed to `os.ReadFile` by the administrator-controlled `*_FILE` settings. They are intentionally configurable secret-file paths, not HTTP inputs; an operator who can alter process environment can select another readable file. Restrict deployment configuration and file permissions. These findings remain visible and are not an independent security audit. Go race tests, `go vet`, `govulncheck`, PostgreSQL integration tests (including SQL-injection strings and key rotation), a DNS mixed-answer/pinning test, and the local webhook smoke test are run separately.
+
+Mutation logging records method, route and status without request bodies or tokens, but the service has one shared API credential: it cannot attribute actions to individual users or provide immutable audit. The per-process limiter is an overload guard, not a distributed client quota. Master-key rotation, per-client authorization, durable audit, centralized alert delivery, external security review and production-specific recovery tests remain open. No scan or test proves that injection or other vulnerabilities are impossible.
