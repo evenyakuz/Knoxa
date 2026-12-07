@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api && \
     CGO_ENABLED=0 go build -o /out/retention ./cmd/retention && \
     CGO_ENABLED=0 go build -o /out/encrypt-secrets ./cmd/encrypt-secrets
 
-FROM alpine:3.21
+FROM alpine:3.25
 RUN addgroup -S knoxa && adduser -S -G knoxa knoxa
 WORKDIR /app
 COPY --from=build /out/ /usr/local/bin/
