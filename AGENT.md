@@ -43,6 +43,8 @@ Keep interfaces on the consumer side; adapt this layout as implementation requir
 
 ## 5. Core behavior
 
+The current implementation covers endpoint creation/listing, event submission, delivery history and manual retry. Endpoint updating, disabling, deletion, pagination and retention cleanup remain future work; see README for current limitations.
+
 1. Register, list, update and disable webhook endpoints. Store signing secrets securely; never return them in ordinary list responses.
 2. Accept an event and persist the event plus delivery jobs for eligible endpoints atomically. Define an API idempotency key and its scope so client retries do not create unintended duplicate events.
 3. Workers claim due jobs concurrently using a transaction and a bounded lease, perform network I/O outside the transaction, and record the result. Expired claims must be recoverable after a crash. Prevent a stale worker from overwriting a newer claim.
