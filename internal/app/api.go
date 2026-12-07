@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -51,10 +52,18 @@ func (a API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/deliveries/{id}", a.getDelivery)
 	mux.HandleFunc("POST /api/v1/deliveries/{id}/retry", a.retry)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		audit := r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodDelete || r.Method == http.MethodPut
+		rec := &statusWriter{ResponseWriter: w, status: 200}
+		w = rec
+		defer func() {
+			if audit && a.Log != nil {
+				a.Log.Info("api mutation", "method", r.Method, "route", safeRoute(r.Pattern), "status", rec.status)
+			}
+		}()
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			authorization := r.Header.Get("Authorization")
 			token := strings.TrimPrefix(authorization, "Bearer ")
-			if !strings.HasPrefix(authorization, "Bearer ") || a.Key == "" || subtle.ConstantTimeCompare([]byte(token), []byte(a.Key)) != 1 {
+			if !strings.HasPrefix(authorization, "Bearer ") || a.Key == "" || subtle.ConstantTimeCompare(hashToken(token), hashToken(a.Key)) != 1 {
 				problem(w, 401, "unauthorized", "invalid credentials")
 				return
 			}
@@ -239,4 +248,19 @@ func (a API) rotateSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	write(w, 201, map[string]any{"signing_secret": value, "previous_valid_until": until})
+}
+
+func hashToken(value string) []byte { h := sha256.Sum256([]byte(value)); return h[:] }
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
+func safeRoute(pattern string) string {
+	if pattern == "" {
+		return "unmatched"
+	}
+	return pattern
 }

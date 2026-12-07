@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -19,8 +20,15 @@ type Config struct {
 
 func Load() (Config, error) {
 	c := Config{DatabaseURL: os.Getenv("DATABASE_URL"), HTTPAddr: os.Getenv("HTTP_ADDR"), ShutdownTimeout: 10 * time.Second}
-	c.APIKey = os.Getenv("API_KEY")
-	c.MasterKey = os.Getenv("KNOXA_MASTER_KEY")
+	var err error
+	c.APIKey, err = readSecret("API_KEY")
+	if err != nil {
+		return Config{}, err
+	}
+	c.MasterKey, err = readSecret("KNOXA_MASTER_KEY")
+	if err != nil {
+		return Config{}, err
+	}
 	c.Environment = os.Getenv("KNOXA_ENV")
 	c.AllowPrivate = os.Getenv("ALLOW_PRIVATE_DESTINATIONS") == "true"
 	if c.DatabaseURL == "" {
@@ -59,4 +67,20 @@ func (c Config) ValidateRuntimeSecurity() error {
 		}
 	}
 	return nil
+}
+
+func readSecret(name string) (string, error) {
+	value := os.Getenv(name)
+	path := os.Getenv(name + "_FILE")
+	if value != "" && path != "" {
+		return "", fmt.Errorf("%s and %s_FILE cannot both be set", name, name)
+	}
+	if path == "" {
+		return value, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read %s_FILE: %w", name, err)
+	}
+	return strings.TrimRight(string(data), "\r\n"), nil
 }
