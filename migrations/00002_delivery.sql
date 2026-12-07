@@ -16,7 +16,7 @@ CREATE TABLE deliveries (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_id uuid NOT NULL REFERENCES events(id),
  endpoint_id uuid NOT NULL REFERENCES endpoints(id), status text NOT NULL DEFAULT 'pending'
  CHECK (status IN ('pending', 'in_progress', 'succeeded', 'failed')),
- attempts integer NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now(),
+ attempts integer NOT NULL DEFAULT 0, retry_from integer NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now(),
  lease_until timestamptz, lease_token uuid, created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(event_id, endpoint_id)
 );
