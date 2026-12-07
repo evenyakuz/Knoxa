@@ -8,7 +8,7 @@ Knoxa is a single-tenant webhook delivery service. Authenticated API clients can
 - Existing plaintext secrets require a deliberately invoked offline migration. Stop API and workers before running it, verify a database backup, and restart both with the same key. No automatic downgrade or silent plaintext fallback is allowed.
 - The API key is a single shared deployment credential, not tenant isolation. Production must reject the example development key and the private-destination bypass.
 - SQL data uses parameterized queries. Outbound delivery must reject unsafe destinations after DNS resolution, connect directly to a checked IP, and refuse redirects and proxies. Tests should exercise mixed DNS answers and redirects; private-network access is for explicit local testing only.
-- Public HTTP traffic requires TLS at an ingress, bounded request sizes, headers and timeouts. Neither a reverse proxy nor a WAF substitutes for application validation. Rate limits and backup/secret-management controls depend on deployment topology.
+- Public HTTP traffic requires TLS at an ingress, bounded request sizes, headers and timeouts. A configurable per-process rate limiter bounds all requests but does not replace distributed per-client ingress controls. Neither a reverse proxy nor a WAF substitutes for application validation. Rate limits and backup/secret-management controls depend on deployment topology.
 - Per-client credentials and authorization, durable audit, real alert routing, independent penetration testing and target-infrastructure recovery tests remain explicit release gates until implemented and verified.
 
 ## Existing database upgrade

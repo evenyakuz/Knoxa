@@ -1,6 +1,6 @@
 # Knoxa HTTP API v1
 
-Knoxa is a single-tenant service. Every `/api/v1` request requires `Authorization: Bearer <API_KEY>`; `GET /healthz` is unauthenticated process liveness. `GET /readyz` is unauthenticated readiness and checks PostgreSQL with a two-second timeout; it returns 200 when reachable and 503 otherwise. API keys must contain at least 32 bytes. Use TLS or a trusted network in front of the service. JSON requests are limited to 1 MiB. Errors use `{"error":{"code":"...","message":"..."}}`.
+Knoxa is a single-tenant service. Every `/api/v1` request requires `Authorization: Bearer <API_KEY>`; `GET /healthz` is unauthenticated process liveness. `GET /readyz` is unauthenticated readiness and checks PostgreSQL with a two-second timeout; it returns 200 when reachable and 503 otherwise. API keys must contain at least 32 bytes. Use TLS or a trusted network in front of the service. JSON requests are limited to 1 MiB. A per-process token bucket defaults to 50 requests/second with a burst of 100; excess returns 429 with `Retry-After: 1`. Configure `MAX_REQUESTS_PER_SECOND` and `MAX_REQUEST_BURST`. This shared bucket is not a per-client or distributed rate limiter; apply appropriate limits at the ingress. Errors use `{"error":{"code":"...","message":"..."}}`.
 
 ## Endpoints
 
