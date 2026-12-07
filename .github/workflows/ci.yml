@@ -24,7 +24,7 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://knoxa:knoxa@localhost:5432/knoxa_test?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
