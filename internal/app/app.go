@@ -9,17 +9,8 @@ import (
 	"time"
 )
 
-func Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
-	})
-	return mux
-}
-
-func Serve(ctx context.Context, addr string, timeout time.Duration, log *slog.Logger) error {
-	server := &http.Server{Addr: addr, Handler: Handler(), ReadHeaderTimeout: 5 * time.Second}
+func Serve(ctx context.Context, addr string, timeout time.Duration, log *slog.Logger, handler http.Handler) error {
+	server := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
 	log.Info("http server starting", "address", addr)

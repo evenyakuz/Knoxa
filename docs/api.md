@@ -1,24 +1,21 @@
-# API contract (design draft)
+# Knoxa HTTP API v1
 
-Only `GET /healthz` is implemented in the foundation. The resources below are proposed for the next milestone and may change before implementation.
+Knoxa is a single-tenant service. Every `/api/v1` request requires `Authorization: Bearer <API_KEY>`; `GET /healthz` is unauthenticated liveness, not database readiness. API keys must contain at least 32 bytes. Use TLS or a trusted network in front of the service. JSON requests are limited to 1 MiB. Errors use `{"error":{"code":"...","message":"..."}}`.
 
-## Operating assumptions
+## Endpoints
 
-Knoxa initially runs self-hosted and single-tenant. Resources belong to that deployment; a deployment-wide API credential will be required for resource operations before real data is used. Authentication is not yet implemented. Use TLS or a trusted network at the deployment boundary. Limit request bodies to 1 MiB by default. IDs are opaque UUIDs, timestamps RFC 3339 UTC.
+- `POST /api/v1/endpoints` with `{"url":"https://example.com/webhook"}` returns `201` with `id`, `url`, `enabled`, `created_at`, and `signing_secret`. The secret is returned only at creation. Store it securely.
+- `GET /api/v1/endpoints` returns `{"items":[...]}` without secrets.
+- `POST /api/v1/events` with required `Idempotency-Key` (1–255 characters) and `{"type":"order.created","data":{}}` returns `202` with `{"id":"..."}`. It snapshots all enabled endpoints and atomically persists the event and jobs. Zero endpoints is allowed. The same key and identical **request bytes** within 24 hours return the same ID; different bytes return `409`. After 24 hours the key can create a new event.
+- `GET /api/v1/deliveries` returns `{"items":[...]}` with IDs, status, attempt count and timestamps. `GET /api/v1/deliveries/{id}` returns `{"delivery":{...},"attempts":[...]}`. `POST /api/v1/deliveries/{id}/retry` returns `202` for a failed delivery; missing or non-failed deliveries return `409`. Manual retry starts a new five-attempt cycle while retaining history.
+- `GET /api/v1/metrics` returns queue status counts, recorded attempts, failed attempts, retries and average attempt duration in milliseconds. These are current database aggregates, not a time-series system.
 
-Resource endpoints use `/api/v1` and JSON. Errors have the shape `{"error":{"code":"invalid_request","message":"..."}}`. Use 400 for malformed input, 401 for invalid credentials, 404 for absent resources, 409 for conflicting idempotency keys, 413 for oversized requests, 429 for rate limits, and 500 for unexpected failures. Never expose secrets or internal errors.
+Lists currently return at most 100 records; pagination, filters, endpoint editing/deletion and retention cleanup are not implemented. Data and signing secrets are stored in PostgreSQL without application-level encryption; protect the database and backups. No per-user access control is implemented.
 
-## Proposed resources
+## Delivery semantics
 
-- `POST /api/v1/endpoints`: accepts `url` and returns `201` with `id`, `url`, `enabled`, `created_at` and a generated `signing_secret` once. HTTPS and destination validation are required. `GET /api/v1/endpoints` lists endpoints without secrets; `PATCH /api/v1/endpoints/{id}` updates URL or enabled state.
-- `POST /api/v1/events`: accepts `{ "type": "order.created", "data": {} }` and a required `Idempotency-Key` header. The key is scoped to the deployment and retained for 24 hours. An identical request within that window returns the original event and status; reuse with a different payload returns 409. Returns `202` with event ID after event and jobs are committed. Events fan out to all enabled endpoints at acceptance time; an event with no eligible endpoints is still accepted.
-- `GET /api/v1/deliveries` lists deliveries; optional `event_id` and `endpoint_id` filters narrow results. `GET /api/v1/deliveries/{id}` returns status, next attempt time and attempt history. `POST /api/v1/deliveries/{id}/retry` schedules a retry only for a terminally failed delivery, otherwise returns 409.
-- Lists use opaque cursor pagination (`limit`, default 20, maximum 100; `cursor`) and return `{ "items": [], "next_cursor": null }`.
+A worker claims one due job at a time using a 60-second lease. On crash the job becomes eligible after the lease expires; stale workers cannot commit results. A request may have succeeded before a crash, so delivery is **at least once** and receivers must deduplicate with `X-Knoxa-Delivery-ID`. Ordering is not guaranteed. Non-2xx is failure; network errors, 408, 429 and 5xx are retried up to five times per cycle, with exponential delay plus jitter. Other HTTP statuses are terminal. Redirects are not followed. Each attempt has a 15-second deadline. Errors are sanitized and response bodies are not stored.
 
-Delivery statuses are `pending`, `in_progress`, `succeeded` and `failed`. A delivery may happen more than once; receivers deduplicate using the stable delivery ID. Ordering is not guaranteed. Request signatures, retry policy and exact response schemas will be finalized before implementation.
+Requests include `X-Knoxa-Event-ID`, `X-Knoxa-Delivery-ID`, `X-Knoxa-Timestamp` (Unix seconds), and `X-Knoxa-Signature` (`sha256=` followed by lowercase hex HMAC-SHA256). The HMAC key is the literal UTF-8 signing secret returned at registration; the signed bytes are `timestamp + "." + exact request body bytes`. Verify using a constant-time comparison, reject timestamps outside your accepted clock-skew window, and persist delivery IDs to reject replay. The JSON body contains `id`, `type` and `data`.
 
-Deleting or disabling an endpoint stops future scheduling and cancels queued deliveries. History is retained for 30 days; historical records must not retain signing secrets. Deletion and cleanup are not implemented yet.
-
-## Implemented health endpoint
-
-`GET /healthz` returns `200` and `{"status":"ok"}` when the HTTP process is running. It is a liveness check, not a database readiness check. `HEAD` is also supported by Go’s HTTP router; other methods receive 405.
+By default only HTTPS is permitted. DNS results are checked and the validated address is used for the connection; private, loopback, link-local and other restricted addresses are blocked and proxies/redirects disabled. `ALLOW_PRIVATE_DESTINATIONS=true` disables these restrictions and permits HTTP for isolated local demos only; never enable it for untrusted users or production.

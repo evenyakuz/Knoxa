@@ -14,7 +14,7 @@ func TestHealth(t *testing.T) {
 	}{{http.MethodGet, 200}, {http.MethodPost, 405}} {
 		t.Run(tt.method, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			Handler().ServeHTTP(w, httptest.NewRequest(tt.method, "/healthz", nil))
+			(API{}).Handler().ServeHTTP(w, httptest.NewRequest(tt.method, "/healthz", nil))
 			if w.Code != tt.status {
 				t.Fatalf("status = %d", w.Code)
 			}
@@ -22,5 +22,18 @@ func TestHealth(t *testing.T) {
 				t.Fatalf("body = %q", w.Body.String())
 			}
 		})
+	}
+}
+
+func TestAuthentication(t *testing.T) {
+	api := API{Key: "example-key"}.Handler()
+	for _, header := range []string{"", "example-key", "Bearer wrong"} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/endpoints", nil)
+		request.Header.Set("Authorization", header)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, request)
+		if w.Code != 401 {
+			t.Errorf("header %q got %d", header, w.Code)
+		}
 	}
 }

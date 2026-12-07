@@ -1,28 +1,51 @@
 # Knoxa
 
-Knoxa is a self-hosted webhook delivery service in development. This foundation starts an HTTP API and an idle worker; event ingestion and webhook delivery are **not implemented yet**. See [the roadmap](ROADMAP.md) and [API design](docs/api.md).
+Knoxa is a self-hosted Go service for asynchronous webhook delivery. It persists events and per-endpoint jobs in PostgreSQL, signs requests, retries transient failures and exposes delivery history. It is a portfolio project, not a production deployment.
 
-## Run locally
-
-Requires Docker and Docker Compose. From the repository root:
-
-```sh
-docker compose up --build -d
-curl -i http://localhost:8080/healthz
-docker compose logs api worker
-docker compose down
+```text
+client -> HTTP API -> PostgreSQL queue -> worker -> webhook receiver
+                         |                  |
+                    delivery history <- attempts
 ```
 
-Compose starts PostgreSQL, runs migrations, then starts the API and worker. The health endpoint is process liveness, not a database readiness check. The database volume persists when stopped; `docker compose down -v` deletes it. Compose credentials are for local development only and the API is bound to localhost.
+## Run the demo
 
-To run Go processes directly, make PostgreSQL reachable and export values from `.env.example` (adjust the URL as needed). The example URL assumes PostgreSQL is exposed on the host; Compose intentionally does not publish its database port. Run `go run ./cmd/migrate up`, `go run ./cmd/api`, and `go run ./cmd/worker` from the repository root. Roll back the latest migration with `go run ./cmd/migrate down`. Migration commands require access to the `migrations` directory.
+Requires Docker Compose and Python 3. From the repository root:
 
-## Checks
+```sh
+ALLOW_PRIVATE_DESTINATIONS=true docker compose --profile demo up --build -d
+python3 scripts/smoke.py
+```
+
+The script registers a successful and a failing demo receiver, submits an event, checks idempotency and waits for a retry. Each run creates new records. The private-destination switch is **only for isolated local testing**: it permits HTTP and private network targets. Compose binds the API to localhost and uses a public development key; replace `API_KEY` before any other use. Stop with `docker compose --profile demo down`; add `-v` only when you intend to delete the database volume.
+
+For a manual example:
+
+```sh
+export API_KEY=local-development-key-change-me-123456
+curl -s -X POST http://localhost:8080/api/v1/endpoints \
+  -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \
+  -d '{"url":"http://demo:8081/webhook"}'
+curl -s -X POST http://localhost:8080/api/v1/events \
+  -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: example-1' -d '{"type":"demo.created","data":{"hello":"world"}}'
+curl -s http://localhost:8080/api/v1/deliveries -H "Authorization: Bearer $API_KEY"
+curl -s http://localhost:8080/api/v1/metrics -H "Authorization: Bearer $API_KEY"
+```
+
+The demo receiver accepts `?mode=fail` for 503 and `?mode=slow` for a timeout. Examine a delivery using `/api/v1/deliveries/{id}`. See [API and signature details](docs/api.md).
+
+## Development and checks
 
 ```sh
 go test ./...
+go test -race ./...
 go vet ./...
 go build ./cmd/...
 ```
 
-Set `DATABASE_URL` for each process. `HTTP_ADDR` defaults to `:8080`; `SHUTDOWN_TIMEOUT` defaults to `10s`. The service checks database connectivity at startup. No application API authentication or delivery processing is available yet; do not expose this development foundation publicly.
+PostgreSQL integration tests run when `TEST_DATABASE_URL` points to a database where the test user can create schemas; otherwise they skip. CI provisions PostgreSQL and runs them. Compose runs migrations before API and worker; `docker compose run --rm migrate migrate down` rolls back the latest migration and can delete data. `go run ./cmd/migrate up` requires `DATABASE_URL` and access to the migrations directory.
+
+## Design and limitations
+
+Knoxa uses PostgreSQL transactions and leases rather than an external broker. Delivery is at least once, not ordered; consumers must deduplicate. A 15-second request timeout is shorter than the 60-second lease. The API is single-tenant with one shared credential. Endpoint updates, pagination and automatic data retention are not implemented, secrets are not encrypted at the application layer, and aggregate metrics are not a monitoring system. See [roadmap](ROADMAP.md) for further production work.

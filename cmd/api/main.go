@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"github.com/evenyakuz/Knoxa/internal/app"
 	"github.com/evenyakuz/Knoxa/internal/config"
 	"github.com/evenyakuz/Knoxa/internal/database"
+	"github.com/evenyakuz/Knoxa/internal/store"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -23,6 +25,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if len(cfg.APIKey) < 32 {
+		return fmt.Errorf("API_KEY must be at least 32 characters")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	pool, err := database.Connect(ctx, cfg.DatabaseURL)
@@ -30,5 +35,5 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
-	return app.Serve(ctx, cfg.HTTPAddr, cfg.ShutdownTimeout, log)
+	return app.Serve(ctx, cfg.HTTPAddr, cfg.ShutdownTimeout, log, app.API{Store: store.Store{Pool: pool}, Key: cfg.APIKey, AllowPrivate: cfg.AllowPrivate, Log: log}.Handler())
 }
