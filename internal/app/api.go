@@ -28,6 +28,8 @@ type API struct {
 	Key          string
 	AllowPrivate bool
 	Log          *slog.Logger
+	RequestRate  int
+	RequestBurst int
 }
 
 func (a API) Handler() http.Handler {
@@ -51,7 +53,13 @@ func (a API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/deliveries", a.deliveries)
 	mux.HandleFunc("GET /api/v1/deliveries/{id}", a.getDelivery)
 	mux.HandleFunc("POST /api/v1/deliveries/{id}/retry", a.retry)
+	lim := newLimiter(a.RequestRate, a.RequestBurst)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !lim.allow(time.Now()) {
+			w.Header().Set("Retry-After", "1")
+			problem(w, 429, "rate_limited", "request rate exceeded")
+			return
+		}
 		audit := r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodDelete || r.Method == http.MethodPut
 		rec := &statusWriter{ResponseWriter: w, status: 200}
 		w = rec

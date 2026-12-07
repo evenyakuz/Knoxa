@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,6 +17,8 @@ type Config struct {
 	APIKey          string
 	MasterKey       string
 	Environment     string
+	RequestRate     int
+	RequestBurst    int
 	AllowPrivate    bool
 }
 
@@ -35,6 +38,21 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	c.Environment = os.Getenv("KNOXA_ENV")
+	c.RequestRate = 50
+	c.RequestBurst = 100
+	for _, item := range []struct {
+		name  string
+		value *int
+	}{{"MAX_REQUESTS_PER_SECOND", &c.RequestRate}, {"MAX_REQUEST_BURST", &c.RequestBurst}} {
+		if raw := os.Getenv(item.name); raw != "" {
+			n, e := strconv.Atoi(raw)
+			if e != nil || n < 1 || n > 100000 {
+				return Config{}, fmt.Errorf("%s must be between 1 and 100000", item.name)
+			}
+			*item.value = n
+		}
+	}
+
 	c.AllowPrivate = os.Getenv("ALLOW_PRIVATE_DESTINATIONS") == "true"
 	if c.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")

@@ -26,6 +26,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.ValidateRuntimeSecurity(); err != nil {
+		return err
+	}
 	box, err := secret.New(cfg.MasterKey)
 	if err != nil {
 		return err
