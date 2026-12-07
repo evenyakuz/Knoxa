@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/evenyakuz/Knoxa/internal/secret"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var ErrConflict = errors.New("conflict")
 
-type Store struct{ Pool *pgxpool.Pool }
+type Store struct {
+	Pool    *pgxpool.Pool
+	Secrets *secret.Box
+}
 type Endpoint struct {
 	ID        string    `json:"id"`
 	URL       string    `json:"url"`
@@ -42,12 +46,22 @@ type Job struct {
 	ID, EventID, EndpointID, Token, URL, Secret, Type string
 	Data                                              json.RawMessage
 	Attempt, CycleAttempt                             int
+	PreviousSecret                                    *string
 }
 
-func (s Store) CreateEndpoint(ctx context.Context, url, secret string) (Endpoint, error) {
+func (s Store) CreateEndpoint(ctx context.Context, url, signingSecret string) (Endpoint, error) {
 	var e Endpoint
-	err := s.Pool.QueryRow(ctx, `INSERT INTO endpoints(url,secret) VALUES($1,$2) RETURNING id,url,enabled,created_at`, url, secret).Scan(&e.ID, &e.URL, &e.Enabled, &e.CreatedAt)
-	e.Secret = secret
+	if err := s.Pool.QueryRow(ctx, `SELECT gen_random_uuid()`).Scan(&e.ID); err != nil {
+		return e, err
+	}
+	encrypted, err := s.Secrets.Encrypt(e.ID, signingSecret)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	err = s.Pool.QueryRow(ctx, `INSERT INTO endpoints(id,url,secret) VALUES($1,$2,$3) RETURNING url,enabled,created_at`, e.ID, url, encrypted).Scan(&e.URL, &e.Enabled, &e.CreatedAt)
+	if err == nil {
+		e.Secret = signingSecret
+	}
 	return e, err
 }
 func (s Store) ListEndpoints(ctx context.Context) ([]Endpoint, error) {
@@ -159,7 +173,7 @@ func (s Store) Claim(ctx context.Context) (Job, error) {
  WHERE (d.status='pending' AND d.next_attempt_at<=now()) OR (d.status='in_progress' AND d.lease_until<now())
  ORDER BY d.next_attempt_at,d.id FOR UPDATE OF d SKIP LOCKED LIMIT 1
  ), claimed AS (UPDATE deliveries d SET status='in_progress',lease_token=gen_random_uuid(),lease_until=now()+interval '1 minute', attempts=attempts+1 FROM candidate c WHERE d.id=c.id RETURNING d.*)
- SELECT c.id,c.event_id,c.endpoint_id,c.lease_token,e.url,e.secret,ev.type,ev.data,c.attempts,c.attempts-c.retry_from FROM claimed c JOIN endpoints e ON e.id=c.endpoint_id JOIN events ev ON ev.id=c.event_id`).Scan(&j.ID, &j.EventID, &j.EndpointID, &j.Token, &j.URL, &j.Secret, &j.Type, &j.Data, &j.Attempt, &j.CycleAttempt)
+ SELECT c.id,c.event_id,c.endpoint_id,c.lease_token,e.url,e.secret,ev.type,ev.data,c.attempts,c.attempts-c.retry_from,CASE WHEN e.previous_valid_until>now() THEN e.previous_secret ELSE NULL END FROM claimed c JOIN endpoints e ON e.id=c.endpoint_id JOIN events ev ON ev.id=c.event_id`).Scan(&j.ID, &j.EventID, &j.EndpointID, &j.Token, &j.URL, &j.Secret, &j.Type, &j.Data, &j.Attempt, &j.CycleAttempt, &j.PreviousSecret)
 	return j, err
 }
 func (s Store) Complete(ctx context.Context, j Job, status string, code *int, description *string, duration time.Duration, delay time.Duration) error {
@@ -202,4 +216,47 @@ func (s Store) Metrics(ctx context.Context) (Metrics, error) {
 	}
 	err = s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE status_code IS NULL OR status_code<200 OR status_code>=300),count(*) FILTER(WHERE attempt>1),COALESCE(avg(duration_ms),0) FROM delivery_attempts`).Scan(&m.Attempts, &m.FailedAttempts, &m.Retries, &m.AverageDurationMS)
 	return m, err
+}
+
+// RotateSecret atomically swaps the encrypted secret and retains the prior one for the overlap.
+func (s Store) RotateSecret(ctx context.Context, id, plaintext string) (time.Time, error) {
+	encrypted, err := s.Secrets.Encrypt(id, plaintext)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var expires time.Time
+	err = s.Pool.QueryRow(ctx, `UPDATE endpoints SET previous_secret=secret,previous_valid_until=now()+interval '24 hours',secret=$2 WHERE id=$1 AND (previous_valid_until IS NULL OR previous_valid_until<=now()) RETURNING previous_valid_until`, id, encrypted).Scan(&expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, ErrConflict
+	}
+	return expires, err
+}
+func (s Store) PurgeExpiredSecrets(ctx context.Context) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE endpoints SET previous_secret=NULL,previous_valid_until=NULL WHERE previous_valid_until<=now()`)
+	return err
+}
+
+// ValidateSecrets rejects plaintext and mismatched keys before serving requests or jobs.
+func (s Store) ValidateSecrets(ctx context.Context) error {
+	rows, err := s.Pool.Query(ctx, `SELECT id,secret,previous_secret FROM endpoints`)
+	if err != nil {
+		return fmt.Errorf("load endpoint secrets: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, value string
+		var previous *string
+		if err := rows.Scan(&id, &value, &previous); err != nil {
+			return err
+		}
+		if _, err := s.Secrets.Decrypt(id, value); err != nil {
+			return fmt.Errorf("endpoint secrets are not decryptable; run migration or check key")
+		}
+		if previous != nil {
+			if _, err := s.Secrets.Decrypt(id, *previous); err != nil {
+				return fmt.Errorf("previous endpoint secret is not decryptable; check key")
+			}
+		}
+	}
+	return rows.Err()
 }
