@@ -12,7 +12,7 @@ Knoxa is a single-tenant service. Every `/api/v1` request requires `Authorizatio
 - `GET /api/v1/metrics/prometheus` returns the same aggregates as Prometheus gauges. `oldest_pending_seconds` is the age of the oldest due job, excluding retries scheduled in the future.
 - `GET /api/v1/metrics` returns queue status counts, recorded attempts, failed attempts, retries and average attempt duration in milliseconds. These are current database aggregates, not a time-series system.
 
-Lists currently return at most 100 records; pagination, filters, endpoint editing/deletion and retention cleanup are not implemented. Data and signing secrets are stored in PostgreSQL without application-level encryption; protect the database and backups. No per-user access control is implemented.
+Lists currently return at most 100 records; pagination, filters and endpoint editing/deletion are not implemented. Event data is stored in PostgreSQL; signing secrets use AES-256-GCM and a separately supplied master key. Protect the database, backups and key. No per-user access control is implemented.
 
 ## Delivery semantics
 

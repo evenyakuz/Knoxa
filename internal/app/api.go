@@ -80,7 +80,7 @@ func problem(w http.ResponseWriter, status int, code, msg string) {
 	write(w, status, map[string]any{"error": map[string]string{"code": code, "message": msg}})
 }
 func (a API) fail(w http.ResponseWriter, err error) {
-	a.Log.Error("request failed", "error", err)
+	a.Log.Error("request failed", "error_type", fmt.Sprintf("%T", err))
 	problem(w, 500, "internal_error", "internal server error")
 }
 func read(w http.ResponseWriter, r *http.Request, v any) ([]byte, bool) {
