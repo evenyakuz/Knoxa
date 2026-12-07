@@ -34,6 +34,9 @@ func TestSignedDeliveryAndRedirect(t *testing.T) {
 		expected := Signature("secret", r.Header.Get("X-Knoxa-Timestamp"), body)
 		a, _ := hex.DecodeString(got)
 		b, _ := hex.DecodeString(expected)
+		if r.Header.Get("X-Knoxa-Signature-V2") != "sha256="+SignatureV2("secret", r.Header.Get("X-Knoxa-Timestamp"), "event", "delivery", body) {
+			t.Error("invalid v2 signature")
+		}
 		if !hmac.Equal(a, b) || r.Header.Get("X-Knoxa-Delivery-ID") != "delivery" {
 			t.Error("invalid signature or delivery ID")
 		}

@@ -177,6 +177,10 @@ func TestPruneKeepsActiveAndRecent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	m, err := s.Metrics(ctx)
+	if err != nil || m.Pending != 1 || m.Succeeded != 1 || m.OldestPendingSeconds < 0 {
+		t.Fatalf("metrics = %+v, error %v", m, err)
+	}
 	cutoff := time.Now().Add(-30 * 24 * time.Hour)
 	n, err := s.Prune(ctx, cutoff, 100, true)
 	if err != nil || n != 1 {
