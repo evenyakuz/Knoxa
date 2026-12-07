@@ -21,4 +21,4 @@ Deleting or disabling an endpoint stops future scheduling and cancels queued del
 
 ## Implemented health endpoint
 
-`GET /healthz` returns `200` and `{"status":"ok"}` when the HTTP process is running. It is a liveness check, not a database readiness check. Other methods receive 405.
+`GET /healthz` returns `200` and `{"status":"ok"}` when the HTTP process is running. It is a liveness check, not a database readiness check. `HEAD` is also supported by Go’s HTTP router; other methods receive 405.
