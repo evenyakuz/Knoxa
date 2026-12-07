@@ -188,6 +188,7 @@ type Metrics struct {
 	Succeeded         int64   `json:"succeeded"`
 	Failed            int64   `json:"failed"`
 	Attempts          int64   `json:"attempts"`
+	FailedAttempts    int64   `json:"failed_attempts"`
 	Retries           int64   `json:"retries"`
 	AverageDurationMS float64 `json:"average_duration_ms"`
 }
@@ -198,6 +199,6 @@ func (s Store) Metrics(ctx context.Context) (Metrics, error) {
 	if err != nil {
 		return m, err
 	}
-	err = s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE attempt>1),COALESCE(avg(duration_ms),0) FROM delivery_attempts`).Scan(&m.Attempts, &m.Retries, &m.AverageDurationMS)
+	err = s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE status_code IS NULL OR status_code<200 OR status_code>=300),count(*) FILTER(WHERE attempt>1),COALESCE(avg(duration_ms),0) FROM delivery_attempts`).Scan(&m.Attempts, &m.FailedAttempts, &m.Retries, &m.AverageDurationMS)
 	return m, err
 }
