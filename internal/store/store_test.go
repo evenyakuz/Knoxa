@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/evenyakuz/Knoxa/internal/secret"
 	"os"
 	"strings"
 	"sync"
@@ -49,7 +51,11 @@ func testStore(t *testing.T) Store {
 	if _, err = pool.Exec(ctx, up); err != nil {
 		t.Fatal(err)
 	}
-	return Store{Pool: pool}
+	box, err := secret.New(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Store{Pool: pool, Secrets: box}
 }
 func TestEventIdempotencyAndLeases(t *testing.T) {
 	s := testStore(t)

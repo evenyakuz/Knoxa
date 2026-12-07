@@ -15,6 +15,7 @@ import (
 	"github.com/evenyakuz/Knoxa/internal/config"
 	"github.com/evenyakuz/Knoxa/internal/database"
 	"github.com/evenyakuz/Knoxa/internal/delivery"
+	"github.com/evenyakuz/Knoxa/internal/secret"
 	"github.com/evenyakuz/Knoxa/internal/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -28,6 +29,13 @@ func main() {
 func run() error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if err := cfg.ValidateRuntimeSecurity(); err != nil {
+		return err
+	}
+	box, err := secret.New(cfg.MasterKey)
 	if err != nil {
 		return err
 	}
@@ -61,13 +69,18 @@ func run() error {
 			}
 			continue
 		}
+		signingSecret, err := box.Decrypt(j.EndpointID, j.Secret)
+		if err != nil {
+			log.Error("unable to decrypt endpoint secret", "delivery_id", j.ID)
+			return err
+		}
 		body, err := json.Marshal(map[string]any{"id": j.EventID, "type": j.Type, "data": j.Data})
 		if err != nil {
 			log.Error("encode event failed", "error", err)
 			continue
 		}
 		start := time.Now()
-		code, sendErr := delivery.Send(ctx, client, cfg.AllowPrivate, j.URL, j.Secret, j.EventID, j.ID, body)
+		code, sendErr := delivery.Send(ctx, client, cfg.AllowPrivate, j.URL, signingSecret, j.EventID, j.ID, body)
 		duration := time.Since(start)
 		if ctx.Err() != nil {
 			break

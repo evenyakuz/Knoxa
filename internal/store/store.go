@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/evenyakuz/Knoxa/internal/secret"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var ErrConflict = errors.New("conflict")
 
-type Store struct{ Pool *pgxpool.Pool }
+type Store struct {
+	Pool    *pgxpool.Pool
+	Secrets *secret.Box
+}
 type Endpoint struct {
 	ID        string    `json:"id"`
 	URL       string    `json:"url"`
@@ -44,10 +48,19 @@ type Job struct {
 	Attempt, CycleAttempt                             int
 }
 
-func (s Store) CreateEndpoint(ctx context.Context, url, secret string) (Endpoint, error) {
+func (s Store) CreateEndpoint(ctx context.Context, url, signingSecret string) (Endpoint, error) {
 	var e Endpoint
-	err := s.Pool.QueryRow(ctx, `INSERT INTO endpoints(url,secret) VALUES($1,$2) RETURNING id,url,enabled,created_at`, url, secret).Scan(&e.ID, &e.URL, &e.Enabled, &e.CreatedAt)
-	e.Secret = secret
+	if err := s.Pool.QueryRow(ctx, `SELECT gen_random_uuid()`).Scan(&e.ID); err != nil {
+		return e, err
+	}
+	encrypted, err := s.Secrets.Encrypt(e.ID, signingSecret)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	err = s.Pool.QueryRow(ctx, `INSERT INTO endpoints(id,url,secret) VALUES($1,$2,$3) RETURNING url,enabled,created_at`, e.ID, url, encrypted).Scan(&e.URL, &e.Enabled, &e.CreatedAt)
+	if err == nil {
+		e.Secret = signingSecret
+	}
 	return e, err
 }
 func (s Store) ListEndpoints(ctx context.Context) ([]Endpoint, error) {
