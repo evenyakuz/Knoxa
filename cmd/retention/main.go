@@ -30,6 +30,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.ValidateRuntimeSecurity(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	pool, err := database.Connect(ctx, cfg.DatabaseURL)

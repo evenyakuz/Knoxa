@@ -21,7 +21,8 @@ func main() {
 		}
 		slog.Info("received webhook", "delivery_id", r.Header.Get("X-Knoxa-Delivery-ID"), "mode", r.URL.Query().Get("mode"))
 	})
-	if err := http.ListenAndServe(":8081", mux); err != nil {
+	server := &http.Server{Addr: ":8081", Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	if err := server.ListenAndServe(); err != nil {
 		slog.Error("demo stopped", "error", err)
 		os.Exit(1)
 	}
