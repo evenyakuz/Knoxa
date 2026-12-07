@@ -24,3 +24,16 @@ func TestHealth(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthentication(t *testing.T) {
+	api := API{Key: "example-key"}.Handler()
+	for _, header := range []string{"", "example-key", "Bearer wrong"} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/endpoints", nil)
+		request.Header.Set("Authorization", header)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, request)
+		if w.Code != 401 {
+			t.Errorf("header %q got %d", header, w.Code)
+		}
+	}
+}

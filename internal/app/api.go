@@ -38,8 +38,9 @@ func (a API) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/deliveries/{id}/retry", a.retry)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if a.Key == "" || subtle.ConstantTimeCompare([]byte(token), []byte(a.Key)) != 1 {
+			authorization := r.Header.Get("Authorization")
+			token := strings.TrimPrefix(authorization, "Bearer ")
+			if !strings.HasPrefix(authorization, "Bearer ") || a.Key == "" || subtle.ConstantTimeCompare([]byte(token), []byte(a.Key)) != 1 {
 				problem(w, 401, "unauthorized", "invalid credentials")
 				return
 			}
