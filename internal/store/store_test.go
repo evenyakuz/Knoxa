@@ -263,3 +263,24 @@ func TestEncryptedSecretsAndRotation(t *testing.T) {
 		t.Fatal("expired secret retained")
 	}
 }
+
+func TestUntrustedStringsRemainData(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	payload := `x'); DROP TABLE endpoints; --`
+	if _, err := s.CreateEndpoint(ctx, "https://example.com/"+payload, "secret"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.CreateEvent(ctx, payload, payload, json.RawMessage(`{"value":"'; DROP TABLE events; --"}`), []byte(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var typ string
+	if err = s.Pool.QueryRow(ctx, `SELECT type FROM events WHERE id=$1`, id).Scan(&typ); err != nil || typ != payload {
+		t.Fatalf("type=%q error=%v", typ, err)
+	}
+	var count int
+	if err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM endpoints`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("endpoints count=%d error=%v", count, err)
+	}
+}
