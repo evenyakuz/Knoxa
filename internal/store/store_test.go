@@ -148,3 +148,49 @@ func TestEventIdempotencyAndLeases(t *testing.T) {
 		t.Fatalf("attempt history %v: %v", attempts, err)
 	}
 }
+
+func TestPruneKeepsActiveAndRecent(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	if _, err := s.CreateEndpoint(ctx, "https://example.com", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.CreateEvent(ctx, "old", "test", json.RawMessage(`{}`), []byte("old"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := s.CreateEvent(ctx, "active", "test", json.RawMessage(`{}`), []byte("active"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.Claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.EventID != old {
+		t.Fatalf("unexpected claimed event %s", j.EventID)
+	}
+	if err = s.Complete(ctx, j, "succeeded", nil, nil, time.Second, 0); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Pool.Exec(ctx, `UPDATE events SET created_at=now()-interval '40 days'; UPDATE idempotency_keys SET expires_at=now()-interval '1 day'; UPDATE delivery_attempts SET created_at=now()-interval '40 days'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now().Add(-30 * 24 * time.Hour)
+	n, err := s.Prune(ctx, cutoff, 100, true)
+	if err != nil || n != 1 {
+		t.Fatalf("dry run n=%d err=%v", n, err)
+	}
+	var count int
+	if err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM events`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("dry run deleted events: %d %v", count, err)
+	}
+	n, err = s.Prune(ctx, cutoff, 100, false)
+	if err != nil || n != 1 {
+		t.Fatalf("prune n=%d err=%v", n, err)
+	}
+	if err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE id=$1`, active).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("active event removed: %d %v", count, err)
+	}
+}
