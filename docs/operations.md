@@ -53,3 +53,7 @@ Verify schema version, event/delivery/attempt counts and representative records;
 - Suspected credential leak: restrict ingress, rotate the shared API key, investigate access and replace affected endpoint signing secrets by recreating endpoints. Existing service lacks an audit log and a seamless secret-rotation API.
 
 Record timeline, impact, decisions and corrective actions. Never log request bodies, secrets or full database URLs during investigation.
+
+## Security review status
+
+A local `govulncheck` run with Go 1.26.11 after updating pgx and `golang.org/x/text` reported no known reachable vulnerabilities at the time of the run. CI repeats this check and Dependabot proposes updates. This is not a penetration test or a guarantee about containers and configuration. Existing tests cover authentication, signatures, known private-address classes, idempotency and stale lease handling; additional adversarial review, DNS rebinding testing, secret-management integration, rate limiting, audit events and independent assessment remain before production. Postman consumer/context discovery was unavailable because the CLI session was not authenticated; compatibility with unknown external consumers is unverified. V1 signatures remain available for compatibility and must not be used to authenticate delivery IDs.
