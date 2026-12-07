@@ -7,7 +7,8 @@ RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api && \
     CGO_ENABLED=0 go build -o /out/worker ./cmd/worker && \
     CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate && \
     CGO_ENABLED=0 go build -o /out/demo ./cmd/demo && \
-    CGO_ENABLED=0 go build -o /out/retention ./cmd/retention
+    CGO_ENABLED=0 go build -o /out/retention ./cmd/retention && \
+    CGO_ENABLED=0 go build -o /out/encrypt-secrets ./cmd/encrypt-secrets
 
 FROM alpine:3.21
 RUN addgroup -S knoxa && adduser -S -G knoxa knoxa

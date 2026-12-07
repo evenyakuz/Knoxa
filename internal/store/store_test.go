@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/evenyakuz/Knoxa/internal/secret"
 	"os"
 	"strings"
 	"sync"
@@ -46,10 +48,19 @@ func testStore(t *testing.T) Store {
 		t.Fatal(err)
 	}
 	up := strings.Split(string(migration), "-- +goose Down")[0]
+	rotation, err := os.ReadFile("../../migrations/00003_secret_rotation.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up += "\n" + strings.Split(string(rotation), "-- +goose Down")[0]
 	if _, err = pool.Exec(ctx, up); err != nil {
 		t.Fatal(err)
 	}
-	return Store{Pool: pool}
+	box, err := secret.New(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Store{Pool: pool, Secrets: box}
 }
 func TestEventIdempotencyAndLeases(t *testing.T) {
 	s := testStore(t)
@@ -196,5 +207,80 @@ func TestPruneKeepsActiveAndRecent(t *testing.T) {
 	}
 	if err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE id=$1`, active).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("active event removed: %d %v", count, err)
+	}
+}
+
+func TestEncryptedSecretsAndRotation(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	e, err := s.CreateEndpoint(ctx, "https://example.com", "old-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err = s.Pool.QueryRow(ctx, `SELECT secret FROM endpoints WHERE id=$1`, e.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored == "old-secret" || strings.Contains(stored, "old-secret") {
+		t.Fatal("plaintext stored")
+	}
+	if err = s.ValidateSecrets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.RotateSecret(ctx, e.ID, "new-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.RotateSecret(ctx, e.ID, "another"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("overlapping rotation: %v", err)
+	}
+	_, err = s.CreateEvent(ctx, "rotation", "test", json.RawMessage(`{}`), []byte("rotation"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.Claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.PreviousSecret == nil {
+		t.Fatal("previous key missing")
+	}
+	old, err := s.Secrets.Decrypt(e.ID, *j.PreviousSecret)
+	if err != nil || old != "old-secret" {
+		t.Fatal("previous key incorrect")
+	}
+	current, err := s.Secrets.Decrypt(e.ID, j.Secret)
+	if err != nil || current != "new-secret" {
+		t.Fatal("current key incorrect")
+	}
+	if _, err = s.Pool.Exec(ctx, `UPDATE endpoints SET previous_valid_until=now()-interval '1 second' WHERE id=$1`, e.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PurgeExpiredSecrets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var previous *string
+	if err = s.Pool.QueryRow(ctx, `SELECT previous_secret FROM endpoints WHERE id=$1`, e.ID).Scan(&previous); err != nil || previous != nil {
+		t.Fatal("expired secret retained")
+	}
+}
+
+func TestUntrustedStringsRemainData(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	payload := `x'); DROP TABLE endpoints; --`
+	if _, err := s.CreateEndpoint(ctx, "https://example.com/"+payload, "secret"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.CreateEvent(ctx, payload, payload, json.RawMessage(`{"value":"'; DROP TABLE events; --"}`), []byte(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var typ string
+	if err = s.Pool.QueryRow(ctx, `SELECT type FROM events WHERE id=$1`, id).Scan(&typ); err != nil || typ != payload {
+		t.Fatalf("type=%q error=%v", typ, err)
+	}
+	var count int
+	if err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM endpoints`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("endpoints count=%d error=%v", count, err)
 	}
 }
