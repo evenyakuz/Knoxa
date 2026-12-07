@@ -62,3 +62,10 @@ func TestHTTPSPrivateAddressRejected(t *testing.T) {
 		t.Fatal("private HTTPS destination accepted")
 	}
 }
+
+func TestSignatureV2BindsIdentifiers(t *testing.T) {
+	a := SignatureV2("secret", "1700000000", "event", "delivery", []byte(`{"x":1}`))
+	if a == SignatureV2("secret", "1700000000", "other", "delivery", []byte(`{"x":1}`)) || a == SignatureV2("secret", "1700000000", "event", "other", []byte(`{"x":1}`)) {
+		t.Fatal("signature must bind event and delivery IDs")
+	}
+}
