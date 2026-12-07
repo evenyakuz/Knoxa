@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -30,6 +31,7 @@ func (a API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /api/v1/metrics", a.metrics)
+	mux.HandleFunc("GET /api/v1/metrics/prometheus", a.prometheus)
 	mux.HandleFunc("POST /api/v1/endpoints", a.createEndpoint)
 	mux.HandleFunc("GET /api/v1/endpoints", a.endpoints)
 	mux.HandleFunc("POST /api/v1/events", a.event)
@@ -188,4 +190,15 @@ func (a API) metrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 200, m)
+}
+
+// prometheus exposes database aggregates; they are gauges because retention may decrease them.
+func (a API) prometheus(w http.ResponseWriter, r *http.Request) {
+	m, err := a.Store.Metrics(r.Context())
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	fmt.Fprintf(w, "# TYPE knoxa_deliveries gauge\nknoxa_deliveries{status=\"pending\"} %d\nknoxa_deliveries{status=\"in_progress\"} %d\nknoxa_deliveries{status=\"succeeded\"} %d\nknoxa_deliveries{status=\"failed\"} %d\n# TYPE knoxa_oldest_due_seconds gauge\nknoxa_oldest_due_seconds %f\n# TYPE knoxa_attempts gauge\nknoxa_attempts %d\n# TYPE knoxa_failed_attempts gauge\nknoxa_failed_attempts %d\n# TYPE knoxa_retries gauge\nknoxa_retries %d\n# TYPE knoxa_average_attempt_duration_ms gauge\nknoxa_average_attempt_duration_ms %f\n", m.Pending, m.InProgress, m.Succeeded, m.Failed, m.OldestPendingSeconds, m.Attempts, m.FailedAttempts, m.Retries, m.AverageDurationMS)
 }

@@ -1,0 +1,18 @@
+groups:
+  - name: knoxa
+    rules:
+      - alert: KnoxaMetricsUnavailable
+        expr: up{job="knoxa"} == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Knoxa metrics are unavailable'}
+      - alert: KnoxaDeliveryBacklogOld
+        expr: knoxa_oldest_due_seconds > 300
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: 'Knoxa has due deliveries waiting over five minutes'}
+      - alert: KnoxaFailedDeliveries
+        expr: knoxa_deliveries{status="failed"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: 'Knoxa has permanently failed deliveries'}

@@ -196,7 +196,7 @@ type Metrics struct {
 
 func (s Store) Metrics(ctx context.Context) (Metrics, error) {
 	var m Metrics
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE status='pending'),count(*) FILTER(WHERE status='in_progress'),count(*) FILTER(WHERE status='succeeded'),count(*) FILTER(WHERE status='failed'), COALESCE(extract(epoch from now()-min(created_at) FILTER(WHERE status='pending')),0) FROM deliveries`).Scan(&m.Pending, &m.InProgress, &m.Succeeded, &m.Failed, &m.OldestPendingSeconds)
+	err := s.Pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE status='pending'),count(*) FILTER(WHERE status='in_progress'),count(*) FILTER(WHERE status='succeeded'),count(*) FILTER(WHERE status='failed'), COALESCE(extract(epoch from now()-min(next_attempt_at) FILTER(WHERE status='pending' AND next_attempt_at<=now())),0) FROM deliveries`).Scan(&m.Pending, &m.InProgress, &m.Succeeded, &m.Failed, &m.OldestPendingSeconds)
 	if err != nil {
 		return m, err
 	}
