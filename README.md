@@ -48,8 +48,10 @@ PostgreSQL integration tests run when `TEST_DATABASE_URL` points to a database w
 
 ## Design and limitations
 
-Knoxa uses PostgreSQL transactions and leases rather than an external broker. Delivery is at least once, not ordered; consumers must deduplicate. A 15-second request timeout is shorter than the 60-second lease. The API is single-tenant with one shared credential. Endpoint updates, pagination and automatic data retention are not implemented, secrets are not encrypted at the application layer, and aggregate metrics are not a monitoring system. See [roadmap](ROADMAP.md) for further production work.
+Knoxa uses PostgreSQL transactions and leases rather than an external broker. Delivery is at least once, not ordered; consumers must deduplicate. A 15-second request timeout is shorter than the 60-second lease. The API is single-tenant with one shared credential. Endpoint updates, pagination and automatic data retention are not implemented, signing secrets are encrypted with an externally supplied master key, and aggregate metrics are not a monitoring system. See [roadmap](ROADMAP.md) for further production work.
 
 ## Operations and benchmark
 
 See [operations](docs/operations.md) for readiness, example monitoring, backup and recovery, retention and remaining production requirements. The [local load report](docs/benchmark.md) includes the tested workload and its limits. Webhook consumers should verify the V2 signature described in the [API documentation](docs/api.md).
+
+**Upgrading an existing database:** stop API and worker, back up the database, configure a unique `KNOXA_MASTER_KEY`, and run the offline secret migration before starting the new version. See [security and migration](docs/security-design.md). The reference [hosting configuration](compose.hosting.yaml) requires external PostgreSQL with verified TLS and a separate HTTPS reverse proxy. See [hosting options](docs/hosting.md).

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,5 +45,23 @@ func TestReadinessWithoutDatabase(t *testing.T) {
 	(API{}).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d", w.Code)
+	}
+}
+
+func TestAuditDoesNotLogSecretsOrURLs(t *testing.T) {
+	var output bytes.Buffer
+	api := API{Key: "test-key", Log: slog.New(slog.NewJSONHandler(&output, nil))}.Handler()
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/events?secret=hidden", strings.NewReader(`{"secret":"hidden-body"}`))
+	r.Header.Set("Authorization", "Bearer hidden-token")
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r)
+	log := output.String()
+	for _, value := range []string{"hidden-token", "hidden-body", "hidden"} {
+		if strings.Contains(log, value) {
+			t.Fatalf("sensitive value in log: %s", log)
+		}
+	}
+	if !strings.Contains(log, "api mutation") || w.Code != 401 {
+		t.Fatal("missing audit event")
 	}
 }

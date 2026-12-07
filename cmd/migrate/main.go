@@ -24,6 +24,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := cfg.ValidateRuntimeSecurity(); err != nil {
+		return err
+	}
 	db, err := sql.Open("pgx", cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
