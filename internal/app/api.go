@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/evenyakuz/Knoxa/internal/delivery"
 	"github.com/evenyakuz/Knoxa/internal/store"
@@ -30,6 +32,15 @@ type API struct {
 func (a API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if a.Store.Pool == nil || a.Store.Pool.Ping(ctx) != nil {
+			write(w, 503, map[string]string{"status": "unavailable"})
+			return
+		}
+		write(w, 200, map[string]string{"status": "ready"})
+	})
 	mux.HandleFunc("GET /api/v1/metrics", a.metrics)
 	mux.HandleFunc("GET /api/v1/metrics/prometheus", a.prometheus)
 	mux.HandleFunc("POST /api/v1/endpoints", a.createEndpoint)

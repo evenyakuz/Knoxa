@@ -46,7 +46,7 @@ Verify schema version, event/delivery/attempt counts and representative records;
 
 ## Incident response
 
-- API unavailable: check ingress, `/healthz`, database connectivity, logs and deployment health. Liveness does not prove database readiness.
+- API unavailable: check ingress, `/healthz`, database connectivity, logs and deployment health. Use `/readyz` for database readiness; `/healthz` is process liveness only.
 - Growing due backlog: inspect oldest age, worker status, PostgreSQL connections and locks, destination status and network egress. Scaling workers increases database and receiver load; benchmark first.
 - Failed deliveries: inspect sanitized attempt history and receiver response; resolve the cause before manually retrying. Receivers must deduplicate stable delivery IDs.
 - Database or worker outage: restore connectivity; expired leases become eligible for retry. A delivery may have reached its receiver before state was persisted, so duplicate requests are expected.

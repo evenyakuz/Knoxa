@@ -37,3 +37,11 @@ func TestAuthentication(t *testing.T) {
 		}
 	}
 }
+
+func TestReadinessWithoutDatabase(t *testing.T) {
+	w := httptest.NewRecorder()
+	(API{}).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d", w.Code)
+	}
+}
