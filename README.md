@@ -55,3 +55,7 @@ Knoxa uses PostgreSQL transactions and leases rather than an external broker. De
 See [operations](docs/operations.md) for readiness, example monitoring, backup and recovery, retention and remaining production requirements. The [local load report](docs/benchmark.md) includes the tested workload and its limits. Webhook consumers should verify the V2 signature described in the [API documentation](docs/api.md).
 
 **Upgrading an existing database:** stop API and worker, back up the database, configure a unique `KNOXA_MASTER_KEY`, and run the offline secret migration before starting the new version. See [security and migration](docs/security-design.md). The reference [hosting configuration](compose.hosting.yaml) requires external PostgreSQL with verified TLS and a separate HTTPS reverse proxy. See [hosting options](docs/hosting.md).
+
+## Contributing and license
+
+Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for setup and pull request guidance. Knoxa is available under the [MIT License](LICENSE).
