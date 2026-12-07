@@ -23,8 +23,8 @@ func run() error {
 	limit := flag.Int("limit", 100, "maximum events per run (1–1000)")
 	execute := flag.Bool("execute", false, "actually delete; default is dry run")
 	flag.Parse()
-	if *days < 1 {
-		return fmt.Errorf("days must be positive")
+	if *days < 1 || *days > 36500 {
+		return fmt.Errorf("days must be between 1 and 36500")
 	}
 	cfg, err := config.Load()
 	if err != nil {
