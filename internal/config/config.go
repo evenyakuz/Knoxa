@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -19,8 +20,12 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	c := Config{DatabaseURL: os.Getenv("DATABASE_URL"), HTTPAddr: os.Getenv("HTTP_ADDR"), ShutdownTimeout: 10 * time.Second}
+	c := Config{HTTPAddr: os.Getenv("HTTP_ADDR"), ShutdownTimeout: 10 * time.Second}
 	var err error
+	c.DatabaseURL, err = readSecret("DATABASE_URL")
+	if err != nil {
+		return Config{}, err
+	}
 	c.APIKey, err = readSecret("API_KEY")
 	if err != nil {
 		return Config{}, err
@@ -56,6 +61,11 @@ func (c Config) ValidateRuntimeSecurity() error {
 		return fmt.Errorf("KNOXA_ENV must be development or production")
 	}
 	if c.Environment == "production" {
+		dsn, err := url.Parse(c.DatabaseURL)
+		if err != nil || (dsn.Scheme != "postgres" && dsn.Scheme != "postgresql") || dsn.Query().Get("sslmode") != "verify-full" {
+			return fmt.Errorf("production DATABASE_URL must use PostgreSQL URL with sslmode=verify-full")
+		}
+
 		if c.AllowPrivate {
 			return fmt.Errorf("private destinations are forbidden in production")
 		}

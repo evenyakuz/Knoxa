@@ -1,0 +1,45 @@
+# Reference deployment: managed PostgreSQL and a TLS reverse proxy are external.
+# Mount secret files readable by the non-root container user. No credentials in this file.
+x-runtime: &runtime
+  build: .
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  environment: &env
+    KNOXA_ENV: production
+    DATABASE_URL_FILE: /run/secrets/database_url
+    KNOXA_MASTER_KEY_FILE: /run/secrets/master_key
+  secrets: [database_url, master_key]
+services:
+  migrate:
+    <<: *runtime
+    command: ["migrate", "up"]
+    restart: "no"
+  api:
+    <<: *runtime
+    restart: unless-stopped
+    environment:
+      <<: *env
+      API_KEY_FILE: /run/secrets/api_key
+      HTTP_ADDR: :8080
+    secrets: [database_url, master_key, api_key]
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  worker:
+    <<: *runtime
+    restart: unless-stopped
+    command: ["worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+secrets:
+  database_url:
+    file: ${KNOXA_DATABASE_URL_FILE:?set KNOXA_DATABASE_URL_FILE}
+  master_key:
+    file: ${KNOXA_MASTER_KEY_FILE:?set KNOXA_MASTER_KEY_FILE}
+  api_key:
+    file: ${KNOXA_API_KEY_FILE:?set KNOXA_API_KEY_FILE}
