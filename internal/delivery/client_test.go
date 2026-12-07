@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/hmac"
 	"encoding/hex"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -90,5 +92,33 @@ func TestRotationSignatures(t *testing.T) {
 	defer server.Close()
 	if _, err := Send(context.Background(), NewClient(true), true, server.URL, "new", "event", "delivery", []byte(`{}`), "old"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCheckedDialRejectsMixedDNSAndPinsIP(t *testing.T) {
+	ctx := context.Background()
+	called := false
+	dial := func(_ context.Context, _, address string) (net.Conn, error) {
+		called = true
+		if address != "8.8.8.8:443" {
+			t.Errorf("dialled unchecked address %s", address)
+		}
+		return nil, errors.New("test dial")
+	}
+	lookup := func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("127.0.0.1")}, nil
+	}
+	if _, err := checkedDial(false, lookup, dial)(ctx, "tcp", "example.test:443"); err == nil || called {
+		t.Fatal("mixed DNS answers must be blocked before dialing")
+	}
+	lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+	}
+	_, _ = checkedDial(false, lookup, dial)(ctx, "tcp", "example.test:443")
+	if !called {
+		t.Fatal("expected dial to checked IP")
+	}
+	if safeIP(netip.MustParseAddr("2002:7f00:1::")) {
+		t.Fatal("6to4 address accepted")
 	}
 }
