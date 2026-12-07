@@ -1,0 +1,18 @@
+# Hosting options for Knoxa
+
+Research date: 7 December 2026. Plans, eligibility and regions can change. Knoxa needs a running API, a worker that processes jobs without inbound traffic, and PostgreSQL. GitHub can store the repository and run CI, but GitHub Pages serves static sites and GitHub-hosted Actions jobs are time-limited, so neither is a persistent host for this backend ([Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site), [Actions limits](https://docs.github.com/en/actions/reference/limits)).
+
+| Option | Fit and limits |
+| --- | --- |
+| [Oracle Cloud Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) | A VM can run API, worker and PostgreSQL together. Capacity depends on the home region; idle instances can be reclaimed. Identity verification normally requires a payment card. Monitor free quotas and confirm eligibility before creating resources. |
+| [Google Cloud Free Tier](https://docs.cloud.google.com/free/docs/free-cloud-features?hl=en) | One eligible e2-micro VM per month in selected US regions, with limited disk and outbound transfer. Small resources require testing, and usage outside eligible limits may be billed. Account/billing eligibility must be checked. |
+| [Render free web service](https://render.com/docs/free) | Easy for a temporary API demo, but the service sleeps when idle, a separate background worker requires paid compute, and free PostgreSQL expires after 30 days. It does not match an always-running durable delivery worker unchanged. |
+| [Koyeb free web instance](https://www.koyeb.com/docs/reference/instances) | A small web service scales to zero after inactivity and cannot be a worker service; persistent storage is not available on the free instance. Treat it as a preview, not a 24/7 delivery service. |
+
+A VM is the closest match without redesigning the worker, but running PostgreSQL on it means the operator owns backups, upgrades, TLS, firewall and disaster recovery. No provider, free allowance, availability or lack of billing is guaranteed. Do not upgrade billing or create paid resources without reviewing the provider's current terms.
+
+## Reference deployment
+
+`compose.hosting.yaml` is a provider-neutral reference for API and worker with an external PostgreSQL service. It intentionally does not create a public HTTPS proxy, database, backups or alerts. It binds the API to localhost; put a separately configured TLS reverse proxy in front, with authentication-aware rate limiting, firewall rules and trusted certificate management. `KNOXA_ENV=production` rejects private destination bypass, demo keys and database connections without `sslmode=verify-full`.
+
+Provide three separate host files through `KNOXA_DATABASE_URL_FILE`, `KNOXA_MASTER_KEY_FILE`, and `KNOXA_API_KEY_FILE`. The database URL must use `sslmode=verify-full` and a certificate chain trusted by the container; custom roots require mounting them into each database client container. Generate unique credentials with a secure random generator, restrict file access to the non-root container user, back up the encryption key separately, and never commit these files. Docker Compose file-backed secrets are host files, not a managed secrets vault; host root can read them. Build and validate the configuration locally before provisioning, then follow [operations](operations.md) and [the security upgrade](security-design.md). A real deployment requires provider-specific setup, tested backups, secret rotation, monitoring, alert delivery and an independent security review.

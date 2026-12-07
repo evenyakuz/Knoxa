@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var blocked = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001::/23"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8::/32")}
+var blocked = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("2001::/23"), netip.MustParsePrefix("2002::/16"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8::/32")}
 
 func safeIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
@@ -53,12 +53,16 @@ func ValidateURL(raw string, allowPrivate bool) error {
 func NewClient(allowPrivate bool) *http.Client {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 10 * time.Second}
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+	transport.DialContext = checkedDial(allowPrivate, net.DefaultResolver.LookupNetIP, dialer.DialContext)
+	return &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+func checkedDial(allowPrivate bool, lookup func(context.Context, string, string) ([]netip.Addr, error), dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
 			return nil, err
 		}
-		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		ips, err := lookup(ctx, "ip", host)
 		if err != nil {
 			return nil, err
 		}
@@ -74,7 +78,7 @@ func NewClient(allowPrivate bool) *http.Client {
 		}
 		var last error
 		for _, ip := range ips {
-			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			conn, err := dial(ctx, network, net.JoinHostPort(ip.String(), port))
 			if err == nil {
 				return conn, nil
 			}
@@ -82,7 +86,6 @@ func NewClient(allowPrivate bool) *http.Client {
 		}
 		return nil, last
 	}
-	return &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 func Signature(secret, timestamp string, body []byte) string {
 	m := hmac.New(sha256.New, []byte(secret))
@@ -98,7 +101,7 @@ func SignatureV2(secret, timestamp, eventID, deliveryID string, body []byte) str
 	m.Write(body)
 	return hex.EncodeToString(m.Sum(nil))
 }
-func Send(ctx context.Context, client *http.Client, allowPrivate bool, target, secret, eventID, deliveryID string, body []byte) (int, error) {
+func Send(ctx context.Context, client *http.Client, allowPrivate bool, target, secret, eventID, deliveryID string, body []byte, previousSecret string) (int, error) {
 	if err := ValidateURL(target, allowPrivate); err != nil {
 		return 0, err
 	}
@@ -113,6 +116,10 @@ func Send(ctx context.Context, client *http.Client, allowPrivate bool, target, s
 	req.Header.Set("X-Knoxa-Timestamp", ts)
 	req.Header.Set("X-Knoxa-Signature", "sha256="+Signature(secret, ts, body))
 	req.Header.Set("X-Knoxa-Signature-V2", "sha256="+SignatureV2(secret, ts, eventID, deliveryID, body))
+	if previousSecret != "" {
+		req.Header.Set("X-Knoxa-Signature", "sha256="+Signature(previousSecret, ts, body))
+		req.Header.Set("X-Knoxa-Signature-Previous-V2", "sha256="+SignatureV2(previousSecret, ts, eventID, deliveryID, body))
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("delivery request failed")

@@ -6,7 +6,7 @@ This is a self-hosted, single-tenant reference deployment. It is not approval fo
 
 For discussion only: target 99.9% monthly API availability, p95 acceptance latency below 250 ms, and 95% of deliverable jobs attempted within 60 seconds under the agreed peak. Exclude receiver downtime only if the service agreement explicitly says so. Define error budgets, sample windows, measurement location and expected peak/fan-out before adopting these. No production capacity or SLO is asserted by local tests.
 
-Terminate TLS at a managed ingress; restrict API access to trusted clients, use an independently generated API key (at least 32 bytes), and protect PostgreSQL, backups, logs and the API key with your platform's secret and access controls. Enable TLS and authentication on database connections across untrusted networks. Rotate deployment credentials through the secret manager and restart all API instances together; the current single key has no overlap, so rotation causes a cutover. Signing secrets are plaintext in PostgreSQL and cannot yet be rotated through the API. There is no per-user access control or audit trail. Do not expose the demo receiver or enable `ALLOW_PRIVATE_DESTINATIONS` in production.
+Terminate TLS at a managed ingress; restrict API access to trusted clients, use an independently generated API key (at least 32 bytes), and protect PostgreSQL, backups, logs and the API key with your platform's secret and access controls. Enable TLS and authentication on database connections across untrusted networks. Rotate deployment credentials through the secret manager and restart all API instances together; the current single key has no overlap, so rotation causes a cutover. Signing secrets are encrypted using a separately supplied master key; endpoint keys can be rotated with a 24-hour overlap. The shared API credential does not identify individual users. Mutation logs are sanitized but are not a durable or tamper-resistant audit trail. Do not expose the demo receiver or enable `ALLOW_PRIVATE_DESTINATIONS` in production.
 
 ## Monitoring
 
@@ -50,7 +50,7 @@ Verify schema version, event/delivery/attempt counts and representative records;
 - Growing due backlog: inspect oldest age, worker status, PostgreSQL connections and locks, destination status and network egress. Scaling workers increases database and receiver load; benchmark first.
 - Failed deliveries: inspect sanitized attempt history and receiver response; resolve the cause before manually retrying. Receivers must deduplicate stable delivery IDs.
 - Database or worker outage: restore connectivity; expired leases become eligible for retry. A delivery may have reached its receiver before state was persisted, so duplicate requests are expected.
-- Suspected credential leak: restrict ingress, rotate the shared API key, investigate access and replace affected endpoint signing secrets by recreating endpoints. Existing service lacks an audit log and a seamless secret-rotation API.
+- Suspected credential leak: restrict ingress, rotate the shared API key, investigate access and rotate affected endpoint signing secrets and update receivers before the overlap expires. The service lacks individual client identity and tamper-resistant audit storage.
 
 Record timeline, impact, decisions and corrective actions. Never log request bodies, secrets or full database URLs during investigation.
 
