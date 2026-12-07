@@ -48,3 +48,17 @@ func TestSignedDeliveryAndRedirect(t *testing.T) {
 		t.Fatal("unsafe URL accepted")
 	}
 }
+
+func TestSignatureVector(t *testing.T) {
+	got := Signature("secret", "1700000000", []byte(`{"x":1}`))
+	if got != "f3261f8b42908c182e5fb01269345543392417596f1d288447fde4ccbb4d6698" {
+		t.Fatalf("signature = %s", got)
+	}
+}
+func TestHTTPSPrivateAddressRejected(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("private server reached") }))
+	defer server.Close()
+	if _, err := Send(context.Background(), NewClient(false), false, server.URL, "secret", "event", "delivery", nil); err == nil {
+		t.Fatal("private HTTPS destination accepted")
+	}
+}
