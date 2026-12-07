@@ -41,5 +41,9 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+  demo:
+    build: .
+    command: ["demo"]
+    profiles: ["demo"]
 volumes:
   postgres_data:

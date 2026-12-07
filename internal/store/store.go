@@ -181,3 +181,23 @@ func (s Store) Complete(ctx context.Context, j Job, status string, code *int, de
 	}
 	return tx.Commit(ctx)
 }
+
+type Metrics struct {
+	Pending           int64   `json:"pending"`
+	InProgress        int64   `json:"in_progress"`
+	Succeeded         int64   `json:"succeeded"`
+	Failed            int64   `json:"failed"`
+	Attempts          int64   `json:"attempts"`
+	Retries           int64   `json:"retries"`
+	AverageDurationMS float64 `json:"average_duration_ms"`
+}
+
+func (s Store) Metrics(ctx context.Context) (Metrics, error) {
+	var m Metrics
+	err := s.Pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE status='pending'),count(*) FILTER(WHERE status='in_progress'),count(*) FILTER(WHERE status='succeeded'),count(*) FILTER(WHERE status='failed') FROM deliveries`).Scan(&m.Pending, &m.InProgress, &m.Succeeded, &m.Failed)
+	if err != nil {
+		return m, err
+	}
+	err = s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE attempt>1),COALESCE(avg(duration_ms),0) FROM delivery_attempts`).Scan(&m.Attempts, &m.Retries, &m.AverageDurationMS)
+	return m, err
+}

@@ -29,6 +29,7 @@ type API struct {
 func (a API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { write(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /api/v1/metrics", a.metrics)
 	mux.HandleFunc("POST /api/v1/endpoints", a.createEndpoint)
 	mux.HandleFunc("GET /api/v1/endpoints", a.endpoints)
 	mux.HandleFunc("POST /api/v1/events", a.event)
@@ -177,4 +178,13 @@ func (a API) retry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 202, map[string]string{"status": "pending"})
+}
+
+func (a API) metrics(w http.ResponseWriter, r *http.Request) {
+	m, err := a.Store.Metrics(r.Context())
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	write(w, 200, m)
 }
