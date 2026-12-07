@@ -43,5 +43,8 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	if err := (store.Store{Pool: pool, Secrets: box}).ValidateSecrets(ctx); err != nil {
+		return err
+	}
 	return app.Serve(ctx, cfg.HTTPAddr, cfg.ShutdownTimeout, log, app.API{Store: store.Store{Pool: pool, Secrets: box}, Key: cfg.APIKey, AllowPrivate: cfg.AllowPrivate, Log: log}.Handler())
 }

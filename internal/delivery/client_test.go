@@ -43,11 +43,11 @@ func TestSignedDeliveryAndRedirect(t *testing.T) {
 		w.WriteHeader(302)
 	}))
 	defer server.Close()
-	code, err := Send(context.Background(), NewClient(true), true, server.URL, "secret", "event", "delivery", []byte(`{"x":1}`))
+	code, err := Send(context.Background(), NewClient(true), true, server.URL, "secret", "event", "delivery", []byte(`{"x":1}`), "")
 	if err != nil || code != 302 || !called {
 		t.Fatalf("code=%d err=%v called=%v", code, err, called)
 	}
-	if _, err = Send(context.Background(), NewClient(false), false, server.URL, "secret", "event", "delivery", nil); err == nil {
+	if _, err = Send(context.Background(), NewClient(false), false, server.URL, "secret", "event", "delivery", nil, ""); err == nil {
 		t.Fatal("unsafe URL accepted")
 	}
 }
@@ -61,7 +61,7 @@ func TestSignatureVector(t *testing.T) {
 func TestHTTPSPrivateAddressRejected(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("private server reached") }))
 	defer server.Close()
-	if _, err := Send(context.Background(), NewClient(false), false, server.URL, "secret", "event", "delivery", nil); err == nil {
+	if _, err := Send(context.Background(), NewClient(false), false, server.URL, "secret", "event", "delivery", nil, ""); err == nil {
 		t.Fatal("private HTTPS destination accepted")
 	}
 }
@@ -70,5 +70,25 @@ func TestSignatureV2BindsIdentifiers(t *testing.T) {
 	a := SignatureV2("secret", "1700000000", "event", "delivery", []byte(`{"x":1}`))
 	if a == SignatureV2("secret", "1700000000", "other", "delivery", []byte(`{"x":1}`)) || a == SignatureV2("secret", "1700000000", "event", "other", []byte(`{"x":1}`)) {
 		t.Fatal("signature must bind event and delivery IDs")
+	}
+}
+
+func TestRotationSignatures(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		ts := r.Header.Get("X-Knoxa-Timestamp")
+		if r.Header.Get("X-Knoxa-Signature-V2") != "sha256="+SignatureV2("new", ts, "event", "delivery", body) {
+			t.Error("new signature invalid")
+		}
+		if r.Header.Get("X-Knoxa-Signature-Previous-V2") != "sha256="+SignatureV2("old", ts, "event", "delivery", body) {
+			t.Error("previous signature invalid")
+		}
+		if r.Header.Get("X-Knoxa-Signature") != "sha256="+Signature("old", ts, body) {
+			t.Error("legacy signature must use previous key")
+		}
+	}))
+	defer server.Close()
+	if _, err := Send(context.Background(), NewClient(true), true, server.URL, "new", "event", "delivery", []byte(`{}`), "old"); err != nil {
+		t.Fatal(err)
 	}
 }

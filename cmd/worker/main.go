@@ -46,10 +46,20 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	if err := (store.Store{Pool: pool, Secrets: box}).ValidateSecrets(ctx); err != nil {
+		return err
+	}
 	s := store.Store{Pool: pool}
 	client := delivery.NewClient(cfg.AllowPrivate)
 	log.Info("worker started")
+	nextSecretPurge := time.Time{}
 	for ctx.Err() == nil {
+		if time.Now().After(nextSecretPurge) {
+			if err := s.PurgeExpiredSecrets(ctx); err != nil {
+				log.Error("expired secret cleanup failed", "error", err)
+			}
+			nextSecretPurge = time.Now().Add(time.Minute)
+		}
 		j, err := s.Claim(ctx)
 		if errors.Is(err, pgx.ErrNoRows) {
 			select {
@@ -74,13 +84,21 @@ func run() error {
 			log.Error("unable to decrypt endpoint secret", "delivery_id", j.ID)
 			return err
 		}
+		previousSecret := ""
+		if j.PreviousSecret != nil {
+			previousSecret, err = box.Decrypt(j.EndpointID, *j.PreviousSecret)
+			if err != nil {
+				log.Error("unable to decrypt previous endpoint secret", "delivery_id", j.ID)
+				return err
+			}
+		}
 		body, err := json.Marshal(map[string]any{"id": j.EventID, "type": j.Type, "data": j.Data})
 		if err != nil {
 			log.Error("encode event failed", "error", err)
 			continue
 		}
 		start := time.Now()
-		code, sendErr := delivery.Send(ctx, client, cfg.AllowPrivate, j.URL, signingSecret, j.EventID, j.ID, body)
+		code, sendErr := delivery.Send(ctx, client, cfg.AllowPrivate, j.URL, signingSecret, j.EventID, j.ID, body, previousSecret)
 		duration := time.Since(start)
 		if ctx.Err() != nil {
 			break

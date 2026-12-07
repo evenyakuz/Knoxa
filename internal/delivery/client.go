@@ -98,7 +98,7 @@ func SignatureV2(secret, timestamp, eventID, deliveryID string, body []byte) str
 	m.Write(body)
 	return hex.EncodeToString(m.Sum(nil))
 }
-func Send(ctx context.Context, client *http.Client, allowPrivate bool, target, secret, eventID, deliveryID string, body []byte) (int, error) {
+func Send(ctx context.Context, client *http.Client, allowPrivate bool, target, secret, eventID, deliveryID string, body []byte, previousSecret string) (int, error) {
 	if err := ValidateURL(target, allowPrivate); err != nil {
 		return 0, err
 	}
@@ -113,6 +113,10 @@ func Send(ctx context.Context, client *http.Client, allowPrivate bool, target, s
 	req.Header.Set("X-Knoxa-Timestamp", ts)
 	req.Header.Set("X-Knoxa-Signature", "sha256="+Signature(secret, ts, body))
 	req.Header.Set("X-Knoxa-Signature-V2", "sha256="+SignatureV2(secret, ts, eventID, deliveryID, body))
+	if previousSecret != "" {
+		req.Header.Set("X-Knoxa-Signature", "sha256="+Signature(previousSecret, ts, body))
+		req.Header.Set("X-Knoxa-Signature-Previous-V2", "sha256="+SignatureV2(previousSecret, ts, eventID, deliveryID, body))
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("delivery request failed")

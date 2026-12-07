@@ -44,6 +44,7 @@ func (a API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/metrics", a.metrics)
 	mux.HandleFunc("GET /api/v1/metrics/prometheus", a.prometheus)
 	mux.HandleFunc("POST /api/v1/endpoints", a.createEndpoint)
+	mux.HandleFunc("POST /api/v1/endpoints/{id}/rotate-secret", a.rotateSecret)
 	mux.HandleFunc("GET /api/v1/endpoints", a.endpoints)
 	mux.HandleFunc("POST /api/v1/events", a.event)
 	mux.HandleFunc("GET /api/v1/deliveries", a.deliveries)
@@ -112,6 +113,7 @@ func (a API) createEndpoint(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	write(w, 201, e)
 }
 func (a API) endpoints(w http.ResponseWriter, r *http.Request) {
@@ -212,4 +214,29 @@ func (a API) prometheus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	fmt.Fprintf(w, "# TYPE knoxa_deliveries gauge\nknoxa_deliveries{status=\"pending\"} %d\nknoxa_deliveries{status=\"in_progress\"} %d\nknoxa_deliveries{status=\"succeeded\"} %d\nknoxa_deliveries{status=\"failed\"} %d\n# TYPE knoxa_oldest_due_seconds gauge\nknoxa_oldest_due_seconds %f\n# TYPE knoxa_attempts gauge\nknoxa_attempts %d\n# TYPE knoxa_failed_attempts gauge\nknoxa_failed_attempts %d\n# TYPE knoxa_retries gauge\nknoxa_retries %d\n# TYPE knoxa_average_attempt_duration_ms gauge\nknoxa_average_attempt_duration_ms %f\n", m.Pending, m.InProgress, m.Succeeded, m.Failed, m.OldestPendingSeconds, m.Attempts, m.FailedAttempts, m.Retries, m.AverageDurationMS)
+}
+
+func (a API) rotateSecret(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !uuidPattern.MatchString(id) {
+		problem(w, 400, "invalid_request", "invalid ID")
+		return
+	}
+	bytes := make([]byte, 32)
+	if _, err := rand.Read(bytes); err != nil {
+		a.fail(w, err)
+		return
+	}
+	value := hex.EncodeToString(bytes)
+	until, err := a.Store.RotateSecret(r.Context(), id, value)
+	if errors.Is(err, store.ErrConflict) {
+		problem(w, 409, "conflict", "endpoint missing or rotation already active")
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	write(w, 201, map[string]any{"signing_secret": value, "previous_valid_until": until})
 }
