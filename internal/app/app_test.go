@@ -14,7 +14,7 @@ func TestHealth(t *testing.T) {
 	}{{http.MethodGet, 200}, {http.MethodPost, 405}} {
 		t.Run(tt.method, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			Handler().ServeHTTP(w, httptest.NewRequest(tt.method, "/healthz", nil))
+			(API{}).Handler().ServeHTTP(w, httptest.NewRequest(tt.method, "/healthz", nil))
 			if w.Code != tt.status {
 				t.Fatalf("status = %d", w.Code)
 			}
