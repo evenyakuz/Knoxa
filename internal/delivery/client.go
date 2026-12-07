@@ -90,6 +90,14 @@ func Signature(secret, timestamp string, body []byte) string {
 	m.Write(body)
 	return hex.EncodeToString(m.Sum(nil))
 }
+
+// SignatureV2 authenticates delivery identifiers as well as timestamp and body.
+func SignatureV2(secret, timestamp, eventID, deliveryID string, body []byte) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte("v2." + timestamp + "." + eventID + "." + deliveryID + "."))
+	m.Write(body)
+	return hex.EncodeToString(m.Sum(nil))
+}
 func Send(ctx context.Context, client *http.Client, allowPrivate bool, target, secret, eventID, deliveryID string, body []byte) (int, error) {
 	if err := ValidateURL(target, allowPrivate); err != nil {
 		return 0, err
@@ -104,6 +112,7 @@ func Send(ctx context.Context, client *http.Client, allowPrivate bool, target, s
 	req.Header.Set("X-Knoxa-Delivery-ID", deliveryID)
 	req.Header.Set("X-Knoxa-Timestamp", ts)
 	req.Header.Set("X-Knoxa-Signature", "sha256="+Signature(secret, ts, body))
+	req.Header.Set("X-Knoxa-Signature-V2", "sha256="+SignatureV2(secret, ts, eventID, deliveryID, body))
 	res, err := client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("delivery request failed")

@@ -17,7 +17,7 @@ The project is intended to demonstrate practical middle-level backend engineerin
 
 ## 3. Initial stack
 
-- Go 1.23+, standard `net/http` or chi.
+- Go 1.26.11+, standard `net/http` or chi.
 - PostgreSQL 16+, `pgx/v5` and raw SQL migrations.
 - Docker and Docker Compose for local execution.
 - Standard library HTTP client, cryptographic primitives and logging where practical.

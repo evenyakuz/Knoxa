@@ -1,4 +1,4 @@
-FROM golang:1.24-alpine AS build
+FROM golang:1.26.11-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -6,7 +6,8 @@ COPY . .
 RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api && \
     CGO_ENABLED=0 go build -o /out/worker ./cmd/worker && \
     CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate && \
-    CGO_ENABLED=0 go build -o /out/demo ./cmd/demo
+    CGO_ENABLED=0 go build -o /out/demo ./cmd/demo && \
+    CGO_ENABLED=0 go build -o /out/retention ./cmd/retention
 
 FROM alpine:3.21
 RUN addgroup -S knoxa && adduser -S -G knoxa knoxa

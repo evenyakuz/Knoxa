@@ -34,6 +34,9 @@ func TestSignedDeliveryAndRedirect(t *testing.T) {
 		expected := Signature("secret", r.Header.Get("X-Knoxa-Timestamp"), body)
 		a, _ := hex.DecodeString(got)
 		b, _ := hex.DecodeString(expected)
+		if r.Header.Get("X-Knoxa-Signature-V2") != "sha256="+SignatureV2("secret", r.Header.Get("X-Knoxa-Timestamp"), "event", "delivery", body) {
+			t.Error("invalid v2 signature")
+		}
 		if !hmac.Equal(a, b) || r.Header.Get("X-Knoxa-Delivery-ID") != "delivery" {
 			t.Error("invalid signature or delivery ID")
 		}
@@ -60,5 +63,12 @@ func TestHTTPSPrivateAddressRejected(t *testing.T) {
 	defer server.Close()
 	if _, err := Send(context.Background(), NewClient(false), false, server.URL, "secret", "event", "delivery", nil); err == nil {
 		t.Fatal("private HTTPS destination accepted")
+	}
+}
+
+func TestSignatureV2BindsIdentifiers(t *testing.T) {
+	a := SignatureV2("secret", "1700000000", "event", "delivery", []byte(`{"x":1}`))
+	if a == SignatureV2("secret", "1700000000", "other", "delivery", []byte(`{"x":1}`)) || a == SignatureV2("secret", "1700000000", "event", "other", []byte(`{"x":1}`)) {
+		t.Fatal("signature must bind event and delivery IDs")
 	}
 }
