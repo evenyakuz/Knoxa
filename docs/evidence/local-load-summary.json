@@ -1,0 +1,40 @@
+{
+  "event": "summary",
+  "ts": "2026-12-07T16:03:07.511Z",
+  "runNumber": null,
+  "runId": "7ffc4d3c-4136-4418-96b3-0c27f2605a46",
+  "recorded": false,
+  "metrics": {
+    "responseTime": {
+      "avg": 2,
+      "min": 1,
+      "max": 21,
+      "percentile90": 3,
+      "percentile95": 3,
+      "percentile99": 5
+    },
+    "errors": {
+      "percentage": 0,
+      "segmentation": {
+        "errorTypes": {}
+      },
+      "totalExecutions": 32036,
+      "transportErrorExecutions": 0,
+      "scriptErrorExecutions": 0
+    },
+    "requestThroughput": {
+      "sum": 32036,
+      "rate": 533.93
+    },
+    "virtualUsers": {
+      "avg": 5
+    },
+    "testFailures": {
+      "percentage": 0,
+      "totalRequests": 32036,
+      "requestsWithFailedAssertions": 0
+    }
+  },
+  "durationSeconds": 60,
+  "totalRequests": 32036
+}
